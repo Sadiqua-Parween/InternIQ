@@ -107,9 +107,10 @@ export async function DELETE(request: Request) {
   const value = z.object({ opportunityId: z.string().max(160), confirmed: z.literal(true) }).safeParse(await readJson(request));
   if (!value.success) return json({ detail: 'Confirm deletion.' }, 422);
   const sql = database();
+  const tombstone = JSON.stringify({ deleted: true, opportunityId: value.data.opportunityId });
   await sql.transaction([
     sql`DELETE FROM interniq_tracker_records WHERE session_hash = ${owner.id} AND opportunity_id = ${value.data.opportunityId}`,
-    sql`UPDATE interniq_tracker_operations SET response = jsonb_build_object('deleted', true, 'opportunityId', ${value.data.opportunityId}) WHERE session_hash = ${owner.id} AND response->>'opportunityId' = ${value.data.opportunityId}`,
+    sql`UPDATE interniq_tracker_operations SET response = ${tombstone}::jsonb WHERE session_hash = ${owner.id} AND response->>'opportunityId' = ${value.data.opportunityId}`,
   ]);
   return json({ deleted: true });
   } catch (error) { return json({ detail: 'The record could not be deleted.' }, error instanceof RequestInputError ? error.status : 503); }

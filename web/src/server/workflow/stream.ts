@@ -1,9 +1,29 @@
 import { importSources, mergeListings } from '../portal';
 import { rankAuthoritative } from '../engine';
+import { sealPacket } from '../packetSeal';
 import { getWorkspaceContext } from './client';
 import { buildOpportunitiesFromState, buildPacketsMap, buildWorkflowPayload } from './mapping';
 import { createPortalProgressEvent } from './progress';
-import type { AgentProgressEvent, AgentStep, ListingSource, StudentProfile } from '../../types';
+import type { AgentProgressEvent, AgentStep, ListingSource, StudentProfile, TailoredPacket } from '../../types';
+
+function sealGroundedPackets(
+  ownerId: string,
+  profile: StudentProfile,
+  listings: ListingSource[],
+  packets: Record<string, TailoredPacket>,
+): Record<string, TailoredPacket> {
+  if (!process.env.INTERNIQ_ENGINE_SECRET) return packets;
+  const byId = new Map(listings.map((item) => [item.id, item]));
+  return Object.fromEntries(
+    Object.entries(packets).map(([id, packet]) => {
+      const listing = byId.get(id);
+      if (!listing || !packet.profileFactsVerified || packet.verificationToken) {
+        return [id, packet];
+      }
+      return [id, sealPacket(ownerId, profile, listing, packet)];
+    }),
+  );
+}
 
 export function streamVerificationDiscovery(
   profile: StudentProfile,
@@ -147,7 +167,12 @@ export async function streamPythonGraph(
                 riskMap,
                 scoresMap,
               );
-              const packets = buildPacketsMap(rawPackets, lastRunId, draftsMap);
+              const packets = sealGroundedPackets(
+                ctx.owner.id,
+                profile,
+                payload.sourceListings,
+                buildPacketsMap(rawPackets, lastRunId, draftsMap),
+              );
               emittedOpportunities = true;
               const portalEvent = createPortalProgressEvent(
                 'approval_required',
@@ -169,13 +194,19 @@ export async function streamPythonGraph(
                 riskMap,
                 scoresMap,
               );
+              const packets = sealGroundedPackets(
+                ctx.owner.id,
+                profile,
+                payload.sourceListings,
+                buildPacketsMap(packetsMap, lastRunId, draftsMap),
+              );
               emittedOpportunities = true;
               const portalEvent = createPortalProgressEvent(
                 'record',
                 { ...raw, runId: lastRunId },
                 {
                   opportunities,
-                  packets: buildPacketsMap(packetsMap, lastRunId, draftsMap),
+                  packets,
                   status: 'complete',
                 },
               );
